@@ -27,15 +27,21 @@ jobs:
 
       - name: Unpack zip, install Capacitor deps, and build APK
         run: |
-          # Force JAVA_HOME to the JDK 17 installed by setup-java
+          # Locate JDK 17 installation directory reliably
           JAVA17_HOME="${JAVA_HOME_17_X64:-${{ steps.java17.outputs.path }}}"
-          if [ -z "$JAVA17_HOME" ]; then
-            JAVA17_HOME=$(dirname $(dirname $(readlink -f $(/usr/bin/find /usr/lib/jvm -name "javac" -path "*17*" | head -n 1))))
+          if [ -z "$JAVA17_HOME" ] || [ ! -x "$JAVA17_HOME/bin/javac" ]; then
+            JAVAC_17=$(/usr/bin/find /usr/lib/jvm /root/.sdkman /opt -name "javac" 2>/dev/null | grep -E "17|temurin-17|java-17" | head -n 1)
+            if [ -n "$JAVAC_17" ]; then
+              JAVA17_HOME=$(dirname "$(dirname "$(readlink -f "$JAVAC_17")")")
+            fi
           fi
+
+          echo "Detected JAVA17_HOME: [$JAVA17_HOME]"
+          test -x "$JAVA17_HOME/bin/javac"
+
           export JAVA_HOME="$JAVA17_HOME"
           export PATH="$JAVA_HOME/bin:$PATH"
-          echo "Using JAVA_HOME: $JAVA_HOME"
-          java -version
+          "$JAVA_HOME/bin/java" -version
 
           if [ -f Microfinance_POS_APK.zip ]; then
             mkdir -p unpacked_src
@@ -70,11 +76,23 @@ jobs:
             ln -s "$(pwd)/node_modules" "$PROJECT_ROOT/node_modules"
           fi
 
+          # Force Gradle to use JDK 17 in both user and project gradle.properties
+          mkdir -p "$HOME/.gradle"
+          if [ -f "$HOME/.gradle/gradle.properties" ]; then
+            sed -i '/org\.gradle\.java\.home/d' "$HOME/.gradle/gradle.properties"
+          fi
+          echo "org.gradle.java.home=$JAVA17_HOME" >> "$HOME/.gradle/gradle.properties"
+
+          if [ -f "$ANDROID_DIR/gradle.properties" ]; then
+            sed -i '/org\.gradle\.java\.home/d' "$ANDROID_DIR/gradle.properties"
+          fi
+          echo "org.gradle.java.home=$JAVA17_HOME" >> "$ANDROID_DIR/gradle.properties"
+
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
           chmod +x "$ANDROID_DIR/gradlew"
           cd "$ANDROID_DIR"
-          ./gradlew assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+          ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
