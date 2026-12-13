@@ -19,13 +19,24 @@ jobs:
         with:
           node-version: '20'
 
-      - uses: actions/setup-java@v5
+      - id: java17
+        uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
 
       - name: Unpack zip, install Capacitor deps, and build APK
         run: |
+          # Force JAVA_HOME to the JDK 17 installed by setup-java
+          JAVA17_HOME="${JAVA_HOME_17_X64:-${{ steps.java17.outputs.path }}}"
+          if [ -z "$JAVA17_HOME" ]; then
+            JAVA17_HOME=$(dirname $(dirname $(readlink -f $(/usr/bin/find /usr/lib/jvm -name "javac" -path "*17*" | head -n 1))))
+          fi
+          export JAVA_HOME="$JAVA17_HOME"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "Using JAVA_HOME: $JAVA_HOME"
+          java -version
+
           if [ -f Microfinance_POS_APK.zip ]; then
             mkdir -p unpacked_src
             unzip -q -o Microfinance_POS_APK.zip -d unpacked_src || true
@@ -55,7 +66,6 @@ jobs:
             npm install --prefix "$PROJECT_ROOT" --no-audit --no-fund
           fi
 
-          # Ensure node_modules is reachable from parent of ANDROID_DIR if capacitor.settings.gradle expects it
           if [ ! -e "$PROJECT_ROOT/node_modules" ] && [ -d "node_modules" ]; then
             ln -s "$(pwd)/node_modules" "$PROJECT_ROOT/node_modules"
           fi
@@ -64,7 +74,7 @@ jobs:
 
           chmod +x "$ANDROID_DIR/gradlew"
           cd "$ANDROID_DIR"
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - uses: actions/upload-artifact@v4
         with:
