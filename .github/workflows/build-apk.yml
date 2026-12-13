@@ -13,6 +13,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Unpack uploaded project zip if present
+        run: |
+          if [ -f Microfinance_POS_APK.zip ]; then
+            unzip -o Microfinance_POS_APK.zip -d unpacked_src
+            if [ -d unpacked_src/android ]; then
+              cp -r unpacked_src/android/. android/
+            elif [ -d unpacked_src/Microfinance_POS_APK/android ]; then
+              cp -r unpacked_src/Microfinance_POS_APK/android/. android/
+            fi
+            if [ -d unpacked_src/www ]; then
+              mkdir -p www
+              cp -r unpacked_src/www/. www/
+            elif [ -d unpacked_src/Microfinance_POS_APK/www ]; then
+              mkdir -p www
+              cp -r unpacked_src/Microfinance_POS_APK/www/. www/
+            fi
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
