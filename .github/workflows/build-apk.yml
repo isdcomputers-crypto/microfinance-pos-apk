@@ -27,7 +27,6 @@ jobs:
 
       - name: Unpack zip, install Capacitor deps, and build APK
         run: |
-          # Locate JDK 17 installation directory reliably
           JAVA17_HOME="${JAVA_HOME_17_X64:-${{ steps.java17.outputs.path }}}"
           if [ -z "$JAVA17_HOME" ] || [ ! -x "$JAVA17_HOME/bin/javac" ]; then
             JAVAC_17=$(/usr/bin/find /usr/lib/jvm /root/.sdkman /opt -name "javac" 2>/dev/null | grep -E "17|temurin-17|java-17" | head -n 1)
@@ -76,8 +75,16 @@ jobs:
             ln -s "$(pwd)/node_modules" "$PROJECT_ROOT/node_modules"
           fi
 
-          # Force Gradle to use JDK 17 in both user and project gradle.properties
-          mkdir -p "$HOME/.gradle"
+          # Force Java 17 across all gradle files, capacitor node_modules, and init script
+          for target_root in "$ANDROID_DIR" "$PROJECT_ROOT/node_modules/@capacitor"; do
+            if [ -d "$target_root" ]; then
+              find "$target_root" -maxdepth 6 \( -name "*.gradle" -o -name "*.gradle.kts" \) -type f 2>/dev/null | while read -r gf; do
+                sed -i -E 's/JavaVersion\.VERSION_21/JavaVersion.VERSION_17/g; s/jvmTarget\s*=\s*['\''"]21['\''"]/jvmTarget = '\''17'\''/g; s/release\.set\(21\)/release.set(17)/g; s/\b21\b/17/g' "$gf" 2>/dev/null || true
+              done
+            fi
+          done
+
+          mkdir -p "$HOME/.gradle/init.d"
           if [ -f "$HOME/.gradle/gradle.properties" ]; then
             sed -i '/org\.gradle\.java\.home/d' "$HOME/.gradle/gradle.properties"
           fi
@@ -87,6 +94,16 @@ jobs:
             sed -i '/org\.gradle\.java\.home/d' "$ANDROID_DIR/gradle.properties"
           fi
           echo "org.gradle.java.home=$JAVA17_HOME" >> "$ANDROID_DIR/gradle.properties"
+
+          cat << 'EOF' > "$HOME/.gradle/init.d/force-java17.gradle"
+          allprojects {
+              tasks.withType(JavaCompile).configureEach {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+                  options.compilerArgs.removeAll { it == '--release' || it == '21' }
+              }
+          }
+          EOF
 
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
