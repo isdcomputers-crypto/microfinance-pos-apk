@@ -22,9 +22,12 @@ jobs:
 
       - name: Unpack zip and build APK
         run: |
+          ls -la
           if [ -f Microfinance_POS_APK.zip ]; then
             mkdir -p unpacked_src
             unzip -q -o Microfinance_POS_APK.zip -d unpacked_src || true
+            echo "--- Unpacked contents ---"
+            find unpacked_src -maxdepth 4 -not -path '*/.*'
           fi
 
           ANDROID_DIR=""
@@ -35,14 +38,17 @@ jobs:
           elif [ -f "unpacked_src/Microfinance_POS_APK/android/gradlew" ]; then
             ANDROID_DIR="unpacked_src/Microfinance_POS_APK/android"
           else
-            FOUND_GRADLEW=$(find . -maxdepth 5 -name "gradlew" | head -n 1)
+            FOUND_GRADLEW=$(find . -maxdepth 6 -name "gradlew" | head -n 1)
             if [ -n "$FOUND_GRADLEW" ]; then
               ANDROID_DIR=$(dirname "$FOUND_GRADLEW")
             fi
           fi
 
-          echo "Using ANDROID_DIR: $ANDROID_DIR"
-          test -n "$ANDROID_DIR"
+          echo "Using ANDROID_DIR: [$ANDROID_DIR]"
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "ERROR: gradlew not found! Check how Microfinance_POS_APK.zip was zipped."
+            exit 1
+          fi
 
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
