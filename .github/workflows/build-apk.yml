@@ -1,117 +1,90 @@
-name: Build Android APK
+name: Build Local Microfinance APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "22"
 
-      - id: java17
+      - name: Setup Java 17
         uses: actions/setup-java@v5
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          distribution: "temurin"
+          java-version: "17"
 
-      - name: Unpack zip, install Capacitor deps, and build APK
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare Capacitor web assets and Android project
         run: |
-          JAVA17_HOME="${JAVA_HOME_17_X64:-${{ steps.java17.outputs.path }}}"
-          if [ -z "$JAVA17_HOME" ] || [ ! -x "$JAVA17_HOME/bin/javac" ]; then
-            JAVAC_17=$(/usr/bin/find /usr/lib/jvm /root/.sdkman /opt -name "javac" 2>/dev/null | grep -E "17|temurin-17|java-17" | head -n 1)
-            if [ -n "$JAVAC_17" ]; then
-              JAVA17_HOME=$(dirname "$(dirname "$(readlink -f "$JAVAC_17")")")
-            fi
-          fi
+          set -e
+          mkdir -p www
 
-          echo "Detected JAVA17_HOME: [$JAVA17_HOME]"
-          test -x "$JAVA17_HOME/bin/javac"
-
-          export JAVA_HOME="$JAVA17_HOME"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          "$JAVA_HOME/bin/java" -version
-
-          if [ -f Microfinance_POS_APK.zip ]; then
-            mkdir -p unpacked_src
-            unzip -q -o Microfinance_POS_APK.zip -d unpacked_src || true
-          fi
-
-          ANDROID_DIR=""
-          if [ -f "android/gradlew" ]; then
-            ANDROID_DIR="android"
-          elif [ -f "unpacked_src/android/gradlew" ]; then
-            ANDROID_DIR="unpacked_src/android"
-          elif [ -f "unpacked_src/Microfinance_POS_APK/android/gradlew" ]; then
-            ANDROID_DIR="unpacked_src/Microfinance_POS_APK/android"
+          if [ -f index.html ]; then
+            cp -f index.html www/index.html
+          elif [ -f second_person_local_pos_flip.html ]; then
+            cp -f second_person_local_pos_flip.html www/index.html
           else
-            FOUND_GRADLEW=$(find . -maxdepth 6 -name "gradlew" | head -n 1)
-            if [ -n "$FOUND_GRADLEW" ]; then
-              ANDROID_DIR=$(dirname "$FOUND_GRADLEW")
-            fi
+            echo "ERROR: index.html or second_person_local_pos_flip.html not found in repo root"
+            exit 1
           fi
 
-          echo "Using ANDROID_DIR: [$ANDROID_DIR]"
-          test -n "$ANDROID_DIR"
-
-          PROJECT_ROOT=$(dirname "$ANDROID_DIR")
-          echo "Using PROJECT_ROOT: [$PROJECT_ROOT]"
-
-          if [ -f "$PROJECT_ROOT/package.json" ]; then
-            npm install --prefix "$PROJECT_ROOT" --no-audit --no-fund
-          fi
-
-          if [ ! -e "$PROJECT_ROOT/node_modules" ] && [ -d "node_modules" ]; then
-            ln -s "$(pwd)/node_modules" "$PROJECT_ROOT/node_modules"
-          fi
-
-          # Force Java 17 across all gradle files, capacitor node_modules, and init script
-          for target_root in "$ANDROID_DIR" "$PROJECT_ROOT/node_modules/@capacitor"; do
-            if [ -d "$target_root" ]; then
-              find "$target_root" -maxdepth 6 \( -name "*.gradle" -o -name "*.gradle.kts" \) -type f 2>/dev/null | while read -r gf; do
-                sed -i -E 's/JavaVersion\.VERSION_21/JavaVersion.VERSION_17/g; s/jvmTarget\s*=\s*['\''"]21['\''"]/jvmTarget = '\''17'\''/g; s/release\.set\(21\)/release.set(17)/g; s/\b21\b/17/g' "$gf" 2>/dev/null || true
-              done
-            fi
-          done
-
-          mkdir -p "$HOME/.gradle/init.d"
-          if [ -f "$HOME/.gradle/gradle.properties" ]; then
-            sed -i '/org\.gradle\.java\.home/d' "$HOME/.gradle/gradle.properties"
-          fi
-          echo "org.gradle.java.home=$JAVA17_HOME" >> "$HOME/.gradle/gradle.properties"
-
-          if [ -f "$ANDROID_DIR/gradle.properties" ]; then
-            sed -i '/org\.gradle\.java\.home/d' "$ANDROID_DIR/gradle.properties"
-          fi
-          echo "org.gradle.java.home=$JAVA17_HOME" >> "$ANDROID_DIR/gradle.properties"
-
-          cat << 'EOF' > "$HOME/.gradle/init.d/force-java17.gradle"
-          allprojects {
-              tasks.withType(JavaCompile).configureEach {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-                  options.compilerArgs.removeAll { it == '--release' || it == '21' }
-              }
+          if [ ! -f package.json ]; then
+            cat << 'EOF' > package.json
+          {
+            "name": "local-microfinance-pos",
+            "version": "3.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "^6.0.0",
+              "@capacitor/cli": "^6.0.0",
+              "@capacitor/android": "^6.0.0"
+            }
           }
           EOF
+          fi
 
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          if [ ! -f capacitor.config.json ]; then
+            cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.isdcomputer.microfinance.local",
+            "appName": "Local Microfinance POS",
+            "webDir": "www"
+          }
+          EOF
+          fi
 
-          chmod +x "$ANDROID_DIR/gradlew"
-          cd "$ANDROID_DIR"
+          npm install --no-audit --no-fund
+
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          set -e
+          cd android
+          chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: Microfinance-POS-APK
-          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          name: Local-Microfinance-POS-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
